@@ -3,7 +3,7 @@ import { httpsCallable } from 'firebase/functions'
 import { doc, getDoc } from 'firebase/firestore'
 import { auth, db, functions } from '../config/firebase'
 
-export const DEFAULT_AVATAR = 'https://ui-avatars.com/api/?name=IW&background=e8eaff&color=5255a5'
+export const DEFAULT_AVATAR = '/avatar-default.svg'
 
 export function normalizeUsername(value) {
   return value.trim().toLowerCase().replace(/^@/, '')

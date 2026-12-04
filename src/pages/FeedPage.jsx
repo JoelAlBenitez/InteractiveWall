@@ -6,9 +6,10 @@ import { EmptyFeed, FeedFootnote, FeedHeading, FeedPreviews } from '../component
 import NavigationRail from '../components/NavigationRail'
 import { EmptySpotlight, SpotlightPost } from '../components/SpotlightPost'
 import TopBar from '../components/TopBar'
+import TextDialog from '../components/TextDialog'
 import { useAuth } from '../contexts/useAuth'
 import { useFeed } from '../hooks/useFeed'
-import { getPostEngagement, toggleReaction } from '../services/interactionService'
+import { subscribeToPostEngagement, toggleReaction } from '../services/interactionService'
 import { navigate } from '../app/navigation'
 
 function messageFor(error) {
@@ -20,11 +21,12 @@ export default function FeedPage() {
   const { user } = useAuth()
   const [type, setType] = useState('post')
   const { posts, hasMore, loading, error, loadMore, refresh } = useFeed(type)
-  const [activeId, setActiveId] = useState(null)
+  const [activeId, setActiveId] = useState(() => new URLSearchParams(window.location.search).get('post'))
   const [search, setSearch] = useState('')
   const [authMode, setAuthMode] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  const [fullText, setFullText] = useState('')
   const [engagementState, setEngagementState] = useState({ postId: null, value: { likes: 0, dislikes: 0, comments: 0, reaction: null } })
   const [notice, setNotice] = useState('')
   const visiblePosts = useMemo(() => {
@@ -33,16 +35,15 @@ export default function FeedPage() {
   }, [posts, search])
   const activeIndex = Math.max(0, visiblePosts.findIndex((post) => post.id === activeId))
   const current = visiblePosts.find((post) => post.id === activeId) || visiblePosts[0] || null
+  const currentPostId = current?.id
   const previews = visiblePosts.slice(activeIndex, activeIndex + 3)
   const emptyEngagement = { likes: 0, dislikes: 0, comments: 0, reaction: null }
   const engagement = engagementState.postId === current?.id ? engagementState.value : emptyEngagement
 
   useEffect(() => {
-    if (!current) return undefined
-    let subscribed = true
-    getPostEngagement(current.id, user?.uid).then((result) => { if (subscribed) setEngagementState({ postId: current.id, value: result }) }).catch(() => {})
-    return () => { subscribed = false }
-  }, [current?.id, user?.uid])
+    if (!currentPostId) return undefined
+    return subscribeToPostEngagement(currentPostId, user?.uid, (result) => setEngagementState({ postId: currentPostId, value: result }), () => {})
+  }, [currentPostId, user?.uid])
 
   const move = useCallback(async (direction) => {
     const index = visiblePosts.findIndex((post) => post.id === current?.id)
@@ -73,7 +74,7 @@ export default function FeedPage() {
   function requireAuth() { if (!user) { setAuthMode('login'); return false } return true }
   async function react(typeOfReaction) {
     if (!requireAuth()) return
-    try { await toggleReaction({ postId: current.id, userId: user.uid, type: typeOfReaction }); setEngagementState({ postId: current.id, value: await getPostEngagement(current.id, user.uid) }) }
+    try { await toggleReaction({ postId: current.id, userId: user.uid, type: typeOfReaction }) }
     catch (cause) { setNotice(messageFor(cause)) }
   }
   function changeType(nextType) { if (nextType === type) return; setActiveId(null); setType(nextType) }
@@ -89,12 +90,13 @@ export default function FeedPage() {
         <FeedFootnote/>
       </section>
       <section className="spotlight-column" aria-label="Publicación seleccionada">
-        {current ? <><SpotlightPost post={{ ...current, likeCount: engagement.likes, dislikeCount: engagement.dislikes, commentCount: engagement.comments }} type={type} onMove={move} onComments={() => setCommentsOpen(true)} onReaction={react} onProfile={(username) => username && navigate(`/profile/${encodeURIComponent(username)}`)} onReadText={(text) => setNotice(text)}/><div className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd><span>para explorar</span><span className="keyboard-divider"/><span>o desliza</span></div></> : !loading && <EmptySpotlight onMove={refresh}/>}
+        {current ? <><SpotlightPost key={current.id} post={current} type={type} reaction={engagement.reaction} onMove={move} onComments={() => setCommentsOpen(true)} onReaction={react} onProfile={(username) => username && navigate(`/profile/${encodeURIComponent(username)}`)} onReadText={setFullText}/><div className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd><span>para explorar</span><span className="keyboard-divider"/><span>o desliza</span></div></> : !loading && <EmptySpotlight onMove={refresh}/>}
         <div className="spotlight-bottom"><span>ITLA · SANTO DOMINGO</span><span>UNA COMUNIDAD EN MOVIMIENTO</span></div>
       </section>
     </main>
     {notice && <div className="toast" role="status">{notice.length > 130 ? `${notice.slice(0, 130)}…` : notice}<button onClick={() => setNotice('')}>×</button></div>}
     {commentsOpen && current && <CommentsPanel post={current} onClose={() => setCommentsOpen(false)} onRequestAuth={() => setAuthMode('login')}/>}
+    {fullText && <TextDialog text={fullText} onClose={() => setFullText('')}/>}
     {authMode && <AuthDialog mode={authMode} onClose={() => setAuthMode('')} onMode={setAuthMode}/>}
     {createOpen && user && <CreatePostDialog onClose={() => setCreateOpen(false)}/>}
   </div>

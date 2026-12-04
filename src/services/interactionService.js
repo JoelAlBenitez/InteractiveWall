@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getCountFromServer, getDoc, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { addDoc, collection, doc, getDoc, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from '../config/firebase'
 
 export function subscribeToComments(postId, next, error) {
@@ -18,7 +18,14 @@ export async function addComment({ postId, user, profile, text, parentCommentId 
 }
 
 export async function toggleReaction({ postId, userId, type }) {
-  const reactionRef = doc(db, 'posts', postId, 'reactions', userId)
+  return toggleReactionAt(doc(db, 'posts', postId, 'reactions', userId), type)
+}
+
+export async function toggleCommentReaction({ postId, commentId, userId, type }) {
+  return toggleReactionAt(doc(db, 'posts', postId, 'comments', commentId, 'reactions', userId), type)
+}
+
+async function toggleReactionAt(reactionRef, type) {
   await runTransaction(db, async (transaction) => {
     const previous = await transaction.get(reactionRef)
     if (previous.exists() && previous.data().type === type) transaction.delete(reactionRef)
@@ -26,13 +33,24 @@ export async function toggleReaction({ postId, userId, type }) {
   })
 }
 
-export async function getPostEngagement(postId, userId) {
-  const reactions = collection(db, 'posts', postId, 'reactions')
-  const [likes, dislikes, userReaction, commentCount] = await Promise.all([
-    getCountFromServer(query(reactions, where('type', '==', 'like'))),
-    getCountFromServer(query(reactions, where('type', '==', 'dislike'))),
-    userId ? getDoc(doc(db, 'posts', postId, 'reactions', userId)) : Promise.resolve(null),
-    getCountFromServer(collection(db, 'posts', postId, 'comments')),
-  ])
-  return { likes: likes.data().count, dislikes: dislikes.data().count, comments: commentCount.data().count, reaction: userReaction?.exists() ? userReaction.data().type : null }
+export async function getCommentReaction(postId, commentId, userId) {
+  if (!userId) return null
+  const snapshot = await getDoc(doc(db, 'posts', postId, 'comments', commentId, 'reactions', userId))
+  return snapshot.exists() ? snapshot.data().type : null
+}
+
+export function subscribeToPostEngagement(postId, userId, next, error) {
+  let counts = { likes: 0, dislikes: 0, comments: 0 }
+  let reaction = null
+  const publish = () => next({ ...counts, reaction })
+  const unsubscribePost = onSnapshot(doc(db, 'posts', postId), (snapshot) => {
+    const data = snapshot.data() || {}
+    counts = { likes: data.likeCount || 0, dislikes: data.dislikeCount || 0, comments: data.commentCount || 0 }
+    publish()
+  }, error)
+  const unsubscribeReaction = userId ? onSnapshot(doc(db, 'posts', postId, 'reactions', userId), (snapshot) => {
+    reaction = snapshot.exists() ? snapshot.data().type : null
+    publish()
+  }, error) : () => {}
+  return () => { unsubscribePost(); unsubscribeReaction() }
 }

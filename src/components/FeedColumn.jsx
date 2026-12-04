@@ -1,3 +1,5 @@
+import { DEFAULT_AVATAR } from '../services/authService'
+
 const previewPalettes = ['#e8eaff', '#fce7e7', '#e2f4ef', '#fff0d9', '#e3efff']
 
 export function FeedHeading({ type, count, onRefresh, onFilter }) {
@@ -10,7 +12,7 @@ export function FeedHeading({ type, count, onRefresh, onFilter }) {
 export function FeedPreviews({ posts, activeId, type, onSelect }) {
   return <div className="preview-grid">{posts.slice(0, 3).map((post, index) => <button key={post.id} className={`preview-card ${post.id === activeId ? 'preview-active' : ''}`} onClick={() => onSelect(post.id)} aria-label={`Ver publicación de @${post.author?.username || 'usuario'}`}>
     {post.media?.[0]?.url ? <img src={post.media[0].url} alt="" loading="lazy"/> : <div className="preview-art" style={{ '--card-tint': previewPalettes[index % previewPalettes.length] }}><span className="preview-glyph">{type === 'reel' ? '▷' : '✳'}</span><p>{post.text || 'Una nueva historia de la comunidad.'}</p></div>}
-    <span className="preview-gradient"/><span className="preview-type">{type === 'reel' ? 'REEL' : 'POST'}</span><span className="preview-author"><img src={post.author?.photoProfile || '/avatar-default.svg'} alt=""/>@{post.author?.username || 'usuario'}</span>
+    <span className="preview-gradient"/><span className="preview-type">{type === 'reel' ? 'REEL' : 'POST'}</span><span className="preview-author"><img src={post.author?.photoProfile || DEFAULT_AVATAR} alt=""/>@{post.author?.username || 'usuario'}</span>
   </button>)}</div>
 }
 
@@ -21,3 +23,4 @@ export function EmptyFeed({ search, authenticated, onRegister }) {
 export function FeedFootnote() {
   return <div className="feed-footnote"><span className="footnote-mark">iw</span><span>Un campus. Muchas historias.<br/><b>Hecho para encontrarnos.</b></span></div>
 }
+

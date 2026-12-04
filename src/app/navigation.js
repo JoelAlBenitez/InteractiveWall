@@ -7,9 +7,9 @@ export function navigate(path) {
 }
 
 export function usePathname() {
-  const [pathname, setPathname] = useState(window.location.pathname)
+  const [pathname, setPathname] = useState(`${window.location.pathname}${window.location.search}`)
   useEffect(() => {
-    const update = () => setPathname(window.location.pathname)
+    const update = () => setPathname(`${window.location.pathname}${window.location.search}`)
     window.addEventListener('popstate', update)
     return () => window.removeEventListener('popstate', update)
   }, [])

@@ -27,7 +27,9 @@ export async function fetchMoreProfilePosts(uid, type, cursor) {
 }
 
 export function saveProfile(uid, values) {
-  return updateDoc(doc(db, 'users', uid), { name: values.name.trim(), lastName: values.lastName.trim(), updatedAt: serverTimestamp() })
+  const updates = { name: values.name.trim(), lastName: values.lastName.trim(), updatedAt: serverTimestamp() }
+  if (values.photoProfile) updates.photoProfile = values.photoProfile
+  return updateDoc(doc(db, 'users', uid), updates)
 }
 
 export async function uploadProfilePhoto(uid, file) {

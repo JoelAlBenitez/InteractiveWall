@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { isUsernameAvailable, loginWithUsername, registerWithEmail, requestPasswordReset } from '../services/authService'
 
 function authError(error) {
+  if (error?.code === 'functions/failed-precondition') return 'Esta aplicación aún requiere configurar Firebase App Check.'
+  if (error?.code === 'functions/unavailable' || error?.code === 'functions/not-found') return 'El backend de autenticación no está desplegado todavía.'
+  if (error?.code === 'functions/resource-exhausted') return error.message
   const messages = {
     'auth/invalid-credential': 'Correo o contraseña incorrectos.',
     'auth/email-already-in-use': 'Ese correo ya tiene una cuenta.',

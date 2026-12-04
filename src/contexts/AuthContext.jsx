@@ -53,5 +53,10 @@ export function AuthProvider({ children }) {
     }
   }, [user])
 
-  return <AuthContext.Provider value={{ user, profile, loading, logout: () => signOut(auth) }}>{children}</AuthContext.Provider>
+  async function logout() {
+    try { await httpsCallable(functions, 'revokeSession')() } catch { /* Local logout still removes the browser session. */ }
+    await signOut(auth)
+  }
+
+  return <AuthContext.Provider value={{ user, profile, loading, logout }}>{children}</AuthContext.Provider>
 }

@@ -18,7 +18,10 @@ service cloud.firestore {
       allow update: if owns(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.username == resource.data.username
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lastName', 'photoProfile', 'updatedAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lastName', 'photoProfile', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
+        && request.resource.data.photoProfile is string;
       allow delete: if false;
     }
 
@@ -30,18 +33,7 @@ service cloud.firestore {
 
     match /posts/{postId} {
       allow read: if true;
-      allow create: if activeSession()
-        && request.resource.data.authorId == request.auth.uid
-        && request.resource.data.author is map
-        && request.resource.data.author.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
-        && request.resource.data.author.photoProfile == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.photoProfile
-        && request.resource.data.type in ['post', 'reel']
-        && request.resource.data.text is string
-        && request.resource.data.text.size() <= 2000
-        && request.resource.data.media is list
-        && request.resource.data.media.size() <= 10
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.keys().hasOnly(['authorId', 'author', 'type', 'text', 'media', 'likeCount', 'dislikeCount', 'commentCount', 'createdAt', 'updatedAt']);
+      allow create: if false; // Post documents require server validation of the uploaded media.
       allow update: if owns(resource.data.authorId)
         && resource.data.authorId == request.auth.uid
         && request.resource.data.authorId == resource.data.authorId
@@ -59,6 +51,8 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
+          && request.resource.data.author.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
+          && (request.resource.data.parentCommentId == null || exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentCommentId)))
           && request.resource.data.createdAt == request.time
           && request.resource.data.keys().hasOnly(['authorId', 'author', 'text', 'parentCommentId', 'createdAt', 'updatedAt']);
         allow update: if owns(resource.data.authorId)
@@ -67,14 +61,14 @@ service cloud.firestore {
         allow delete: if owns(resource.data.authorId);
         match /reactions/{uid} {
           allow read: if true;
-          allow create, update: if owns(uid) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+          allow create, update: if owns(uid) && exists(/databases/$(database)/documents/posts/$(postId)) && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
           allow delete: if owns(uid);
         }
       }
 
       match /reactions/{uid} {
         allow read: if true;
-        allow create, update: if owns(uid) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+        allow create, update: if owns(uid) && exists(/databases/$(database)/documents/posts/$(postId)) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
         allow delete: if owns(uid);
       }
     }
