@@ -56,3 +56,6 @@ Desktop.ini
 *.njsproj
 *.sln
 *.sw?
+
+# Documentations
+docs/
