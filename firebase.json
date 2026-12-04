@@ -1,0 +1,14 @@
+{
+  "firestore": {
+    "rules": "src/config/firebase/firestore.rules",
+    "indexes": "src/config/firebase/firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "src/config/firebase/storage.rules"
+  },
+  "functions": [{
+    "source": "functions",
+    "codebase": "default",
+    "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log"]
+  }]
+}

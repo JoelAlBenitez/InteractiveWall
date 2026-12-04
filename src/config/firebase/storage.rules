@@ -1,0 +1,30 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function activeSession() {
+      return request.auth != null
+        && request.auth.token.sid is string
+        && firestore.get(/databases/(default)/documents/sessions/$(request.auth.token.sid)).data.uid == request.auth.uid
+        && request.time < firestore.get(/databases/(default)/documents/sessions/$(request.auth.token.sid)).data.lastActiveAt + duration.value(1, 'h')
+        && request.time < firestore.get(/databases/(default)/documents/sessions/$(request.auth.token.sid)).data.expiresAt;
+    }
+
+    match /profiles/{uid}/{fileName} {
+      allow read: if true;
+      allow create, update: if activeSession()
+        && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
+      allow delete: if activeSession() && request.auth.uid == uid;
+    }
+
+    match /posts/{uid}/{fileName} {
+      allow read: if true;
+      allow create, update: if activeSession()
+        && request.auth.uid == uid
+        && ((request.resource.contentType.matches('image/(jpeg|png|webp|avif)') && request.resource.size < 25 * 1024 * 1024)
+          || (request.resource.contentType.matches('video/(mp4|webm|quicktime)') && request.resource.size <= 15 * 1024 * 1024));
+      allow delete: if activeSession() && request.auth.uid == uid;
+    }
+  }
+}

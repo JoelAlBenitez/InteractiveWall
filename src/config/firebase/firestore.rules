@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function activeSession() {
+      return signedIn()
+        && request.auth.token.sid is string
+        && exists(/databases/$(database)/documents/sessions/$(request.auth.token.sid))
+        && get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.uid == request.auth.uid
+        && request.time < get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.lastActiveAt + duration.value(1, 'h')
+        && request.time < get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.expiresAt;
+    }
+    function owns(uid) { return activeSession() && request.auth.uid == uid; }
+    // Public profile fields only. Never store an email or credential here.
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if false; // Trusted registration Function creates the public profile.
+      allow update: if owns(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lastName', 'photoProfile', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /usernames/{username} {
+      allow read: if true;
+      allow create: if false; // Username reservations are atomic in completeRegistration.
+      allow update, delete: if false;
+    }
+
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if activeSession()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.author is map
+        && request.resource.data.author.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
+        && request.resource.data.author.photoProfile == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.photoProfile
+        && request.resource.data.type in ['post', 'reel']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.media is list
+        && request.resource.data.media.size() <= 10
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['authorId', 'author', 'type', 'text', 'media', 'likeCount', 'dislikeCount', 'commentCount', 'createdAt', 'updatedAt']);
+      allow update: if owns(resource.data.authorId)
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'media', 'updatedAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.media is list
+        && request.resource.data.media.size() <= 10;
+      allow delete: if owns(resource.data.authorId);
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if activeSession()
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.keys().hasOnly(['authorId', 'author', 'text', 'parentCommentId', 'createdAt', 'updatedAt']);
+        allow update: if owns(resource.data.authorId)
+          && resource.data.authorId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']);
+        allow delete: if owns(resource.data.authorId);
+        match /reactions/{uid} {
+          allow read: if true;
+          allow create, update: if owns(uid) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+          allow delete: if owns(uid);
+        }
+      }
+
+      match /reactions/{uid} {
+        allow read: if true;
+        allow create, update: if owns(uid) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+        allow delete: if owns(uid);
+      }
+    }
+
+    // Client generated notifications are intentionally denied. Create them from trusted server events.
+    match /notifications/{notificationId} {
+      allow read: if owns(resource.data.recipientId);
+      allow create, delete: if false;
+      allow update: if owns(resource.data.recipientId)
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool;
+    }
+
+    match /sessions/{sessionId} { allow read, write: if false; }
+    match /loginRateLimits/{rateId} { allow read, write: if false; }
+    match /securityEvents/{eventId} { allow read, write: if false; }
+  }
+}

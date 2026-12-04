@@ -1,9 +1,6 @@
-import { useState } from 'react'
+import ApplicationRouter from './app/ApplicationRouter'
+import { AuthProvider } from './contexts/AuthContext'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  
+export default function App() {
+  return <AuthProvider><ApplicationRouter/></AuthProvider>
 }
-
-export default App
