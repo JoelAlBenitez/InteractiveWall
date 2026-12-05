@@ -1,6 +1,5 @@
 import { addDoc, collection, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, where } from 'firebase/firestore'
 import { db } from '../config/firebase'
-import { MAX_IMAGE_DATA_URL_CHARS } from './mediaService'
 
 export const FEED_PAGE_SIZE = 25
 
@@ -24,18 +23,23 @@ export async function fetchRecentPosts(type) {
 
 export async function createMediaPost({ text, type, media, user, profile }) {
   const content = text.trim()
-  if (type !== 'post') throw new Error('Los reels están pendientes de una opción de almacenamiento compatible con Spark.')
+  if (!['post', 'reel'].includes(type)) throw new Error('El tipo de publicación no es válido.')
   if (content.length > 2000) throw new Error('La publicación puede tener hasta 2,000 caracteres.')
   if (!content && !media.length) throw new Error('Escribe algo o adjunta una imagen.')
-  if (media.length > 10 || media.some((item) => !item.url?.startsWith('data:image/webp;base64,') || item.url.length > MAX_IMAGE_DATA_URL_CHARS)) {
-    throw new Error('Las imágenes deben ser WebP comprimidas para Firestore y no superar el límite permitido.')
+  if (type === 'reel' && (media.length !== 1 || !media[0].type?.startsWith('video/'))) throw new Error('Selecciona un video para el reel.')
+  if (type === 'post' && media.some((item) => !item.type?.startsWith('image/'))) throw new Error('Los posts solo admiten imágenes.')
+  if (media.length > (type === 'reel' ? 1 : 10) || media.some((item) => {
+    const resourceType = item.type?.startsWith('video/') ? 'video' : 'image'
+    return !item.url?.startsWith(`https://res.cloudinary.com/${import.meta.env.VITE_CLOUDINARY_CLOUD_NAME}/${resourceType}/upload/`) || item.url.length > 2048
+  })) {
+    throw new Error('El archivo debe estar almacenado en Cloudinary y tener una URL válida.')
   }
   return addDoc(collection(db, 'posts'), {
     authorId: user.uid,
     author: { username: profile.username, photoProfile: profile.photoProfile || '', name: [profile.name, profile.lastName].filter(Boolean).join(' ') },
-    type: 'post',
+    type,
     text: content,
-    media,
+    media: media.map((item) => item.url),
     createdAt: serverTimestamp(),
   })
 }

@@ -1,7 +1,7 @@
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, updateDoc, where } from 'firebase/firestore'
 import { db } from '../config/firebase'
 import { normalizeUsername } from './authService'
-import { compressImage, MAX_PROFILE_DATA_URL_CHARS } from './mediaService'
+import { uploadImage } from './mediaService'
 
 export async function fetchPublicProfile(inputUsername) {
   const username = normalizeUsername(inputUsername)
@@ -32,9 +32,4 @@ export function saveProfile(uid, values) {
   return updateDoc(doc(db, 'users', uid), updates)
 }
 
-export async function compressProfilePhoto(file) {
-  const accepted = ['image/jpeg', 'image/png', 'image/webp', 'image/avif']
-  if (!accepted.includes(file.type)) throw new Error('Usa una imagen JPG, PNG, WEBP o AVIF.')
-  if (file.size >= 20 * 1024 * 1024) throw new Error('La foto original debe pesar menos de 20 MB para comprimirla.')
-  return (await compressImage(file, MAX_PROFILE_DATA_URL_CHARS)).url
-}
+export const uploadProfilePhoto = uploadImage

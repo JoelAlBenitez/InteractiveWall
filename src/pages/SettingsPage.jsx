@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/useAuth'
 import { useProfilePosts } from '../hooks/useProfilePosts'
 import { auth } from '../config/firebase'
 import { DEFAULT_AVATAR } from '../services/authService'
-import { compressProfilePhoto, saveProfile } from '../services/profileService'
+import { uploadProfilePhoto, saveProfile } from '../services/profileService'
 import { navigate } from '../app/navigation'
 
 export default function SettingsPage() {
@@ -35,7 +35,7 @@ export default function SettingsPage() {
         await reauthenticateWithCredential(auth.currentUser, credential)
         await updatePassword(auth.currentUser, newPassword)
       }
-      const photoProfile = photo ? await compressProfilePhoto(photo) : undefined
+      const photoProfile = photo ? (await uploadProfilePhoto(photo)).url : undefined
       await saveProfile(user.uid, { name, lastName, photoProfile })
       setPhoto(null); setCurrentPassword(''); setNewPassword(''); setMessage('Tus cambios se guardaron.')
     } catch (cause) {
@@ -50,7 +50,7 @@ export default function SettingsPage() {
 
   return <div className="app-shell"><TopBar search={search} onSearch={setSearch} onLogin={() => {}} onCreate={() => setCreateOpen(true)} onSettings={() => {}}/>
     <main className="settings-page"><button className="back-link" onClick={() => navigate('/')}>← Volver al muro</button><div className="settings-title"><span className="eyebrow">TU ESPACIO</span><h1>Configuración</h1><p>Cuida los detalles de tu perfil en la comunidad.</p></div>
-      <form className="settings-card" onSubmit={submit}><div className="settings-avatar"><img src={profile?.photoProfile || DEFAULT_AVATAR} alt="Foto de perfil"/><label>Cambiar foto<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => setPhoto(event.target.files?.[0] || null)}/></label>{photo && <small>Seleccionada: {photo.name}</small>}<small>JPG, PNG, WEBP o AVIF · Máx. 10 MB</small></div>
+      <form className="settings-card" onSubmit={submit}><div className="settings-avatar"><img src={profile?.photoProfile || DEFAULT_AVATAR} alt="Foto de perfil"/><label>Cambiar foto<input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif" onChange={(event) => setPhoto(event.target.files?.[0] || null)}/></label>{photo && <small>Seleccionada: {photo.name}</small>}<small>JPG, JPEG, PNG, WEBP, AVIF o GIF · Máx. 5 MB</small></div>
         <div className="settings-fields"><label>Username<input value={`@${profile?.username || ''}`} disabled/></label><div className="field-row"><label>Nombre<input value={name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} required maxLength="80"/></label><label>Apellido<input value={lastName} onChange={(event) => setDraft((current) => ({ ...current, lastName: event.target.value }))} required maxLength="80"/></label></div><div className="password-section"><span className="eyebrow">CAMBIAR CONTRASEÑA</span><div className="field-row"><label>Contraseña actual<input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password"/></label><label>Nueva contraseña<input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength="6" autoComplete="new-password"/></label></div></div>
           {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-message" role="status">{message}</p>}<button className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
       </form>
