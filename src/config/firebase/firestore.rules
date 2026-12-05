@@ -6,43 +6,36 @@ service cloud.firestore {
     function usernameValid(username) { return username is string && username.matches('^[a-z0-9._]{3,24}$'); }
     function profile(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
     function post(postId) { return get(/databases/$(database)/documents/posts/$(postId)).data; }
-    function validMediaItem(media, index) {
+    function validMediaItem(media, index, type) {
+      return media.size() <= index || (media[index] is string
+        && media[index].size() <= 2048
+        && (type == 'post'
+          ? media[index].matches('^https://res[.]cloudinary[.]com/uod4jkud/image/upload/.+')
+          : media[index].matches('^https://res[.]cloudinary[.]com/uod4jkud/video/upload/.+')));
+    }
+    function validMedia(media, type) {
+      return media is list
+        && ((type == 'post' && media.size() <= 10) || (type == 'reel' && media.size() == 1))
+        && validMediaItem(media, 0, type) && validMediaItem(media, 1, type) && validMediaItem(media, 2, type)
+        && validMediaItem(media, 3, type) && validMediaItem(media, 4, type) && validMediaItem(media, 5, type)
+        && validMediaItem(media, 6, type) && validMediaItem(media, 7, type) && validMediaItem(media, 8, type)
+        && validMediaItem(media, 9, type);
+    }
+    function validLegacyMediaItem(media, index) {
       return media.size() <= index || (media[index] is map
         && media[index].keys().hasOnly(['url', 'type', 'name', 'size'])
         && media[index].type in ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif']
         && media[index].url is string && media[index].url.size() <= 2048
-        && media[index].url.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.+')
+        && media[index].url.matches('^https://res[.]cloudinary[.]com/uod4jkud/image/upload/.+')
         && media[index].name is string && media[index].name.size() <= 255
         && media[index].size is int && media[index].size <= 5242880);
     }
-    function validMedia(media) {
+    function validLegacyMedia(media) {
       return media is list && media.size() <= 10
-        && validMediaItem(media, 0) && validMediaItem(media, 1) && validMediaItem(media, 2)
-        && validMediaItem(media, 3) && validMediaItem(media, 4) && validMediaItem(media, 5)
-        && validMediaItem(media, 6) && validMediaItem(media, 7) && validMediaItem(media, 8)
-        && validMediaItem(media, 9);
-    }
-    function validImageUrl(url) {
-      return url is string && url.size() <= 2048
-        && url.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.+');
-    }
-    function validImageUrls(media) {
-      return media is list && media.size() <= 10
-        && (media.size() <= 0 || validImageUrl(media[0]))
-        && (media.size() <= 1 || validImageUrl(media[1]))
-        && (media.size() <= 2 || validImageUrl(media[2]))
-        && (media.size() <= 3 || validImageUrl(media[3]))
-        && (media.size() <= 4 || validImageUrl(media[4]))
-        && (media.size() <= 5 || validImageUrl(media[5]))
-        && (media.size() <= 6 || validImageUrl(media[6]))
-        && (media.size() <= 7 || validImageUrl(media[7]))
-        && (media.size() <= 8 || validImageUrl(media[8]))
-        && (media.size() <= 9 || validImageUrl(media[9]));
-    }
-    function validReelMedia(media) {
-      return media is list && media.size() == 1
-        && media[0] is string && media[0].size() <= 2048
-        && media[0].matches('^https://res[.]cloudinary[.]com/[^/]+/video/upload/.+');
+        && validLegacyMediaItem(media, 0) && validLegacyMediaItem(media, 1) && validLegacyMediaItem(media, 2)
+        && validLegacyMediaItem(media, 3) && validLegacyMediaItem(media, 4) && validLegacyMediaItem(media, 5)
+        && validLegacyMediaItem(media, 6) && validLegacyMediaItem(media, 7) && validLegacyMediaItem(media, 8)
+        && validLegacyMediaItem(media, 9);
     }
 
     match /users/{uid} {
@@ -66,7 +59,7 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
         && request.resource.data.lastName is string && request.resource.data.lastName.size() > 0 && request.resource.data.lastName.size() <= 80
         && request.resource.data.photoProfile is string
-        && (request.resource.data.photoProfile == '' || request.resource.data.photoProfile.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.{1,2000}$') || (request.resource.data.photoProfile.size() <= 145000 && request.resource.data.photoProfile.matches('^data:image/webp;base64,.*')))
+        && (request.resource.data.photoProfile == '' || (request.resource.data.photoProfile.size() <= 2048 && request.resource.data.photoProfile.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.+$')) || (request.resource.data.photoProfile.size() <= 145000 && request.resource.data.photoProfile.matches('^data:image/webp;base64,.*')))
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
@@ -93,7 +86,7 @@ service cloud.firestore {
         && request.resource.data.author.name == profile(request.auth.uid).name + ' ' + profile(request.auth.uid).lastName
         && request.resource.data.type in ['post', 'reel']
         && request.resource.data.text is string && request.resource.data.text.size() <= 2000
-        && (request.resource.data.type == 'post' ? validImageUrls(request.resource.data.media) : validReelMedia(request.resource.data.media))
+        && validMedia(request.resource.data.media, request.resource.data.type)
         && request.resource.data.createdAt == request.time;
       allow update: if owns(resource.data.authorId)
         && request.resource.data.authorId == resource.data.authorId
@@ -102,7 +95,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'media'])
         && request.resource.data.text is string && request.resource.data.text.size() <= 2000
-        && (resource.data.type == 'post' ? (validImageUrls(request.resource.data.media) || validMedia(request.resource.data.media)) : validReelMedia(request.resource.data.media));
+        && (resource.data.type == 'post'
+          ? (validMedia(request.resource.data.media, 'post') || validLegacyMedia(request.resource.data.media))
+          : validMedia(request.resource.data.media, 'reel'));
       allow delete: if owns(resource.data.authorId);
 
       match /comments/{commentId} {
