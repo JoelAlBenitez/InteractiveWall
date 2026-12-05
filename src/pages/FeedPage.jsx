@@ -74,6 +74,7 @@ export default function FeedPage() {
   function requireAuth() { if (!user) { setAuthMode('login'); return false } return true }
   async function react(typeOfReaction) {
     if (!requireAuth()) return
+    if (!profile) { setNotice('Estamos cargando tu perfil. Inténtalo de nuevo en un momento.'); return }
     try { await toggleReaction({ postId: current.id, user, profile, type: typeOfReaction }) }
     catch (cause) { setNotice(messageFor(cause)) }
   }

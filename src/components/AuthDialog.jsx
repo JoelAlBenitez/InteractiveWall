@@ -38,9 +38,17 @@ export default function AuthDialog({ mode, onClose, onMode }) {
     event.preventDefault(); setError(''); setBusy(true)
     try {
       if (mode === 'register') { await registerWithEmail(values); onClose() }
-      else if (mode === 'forgot') { await requestPasswordReset(values.email); setSuccess('Si la cuenta existe, recibirás un correo con instrucciones para recuperar el acceso.') }
+      else if (mode === 'forgot') { await requestPasswordReset(values.email); setValues((current) => ({ ...current, email: '' })); setSuccess('Si la cuenta existe, recibirás un correo con instrucciones para recuperar el acceso.') }
       else { await loginWithEmail(values.email, values.password); onClose() }
-    } catch (cause) { console.error('Error en autenticación o registro:', cause); setError(authError(cause)) }
+    } catch (cause) {
+      console.error('Error en autenticación o registro:', cause)
+      if (mode === 'forgot' && cause?.code === 'auth/user-not-found') {
+        setValues((current) => ({ ...current, email: '' }))
+        setSuccess('Si la cuenta existe, recibirás un correo con instrucciones para recuperar el acceso.')
+      } else {
+        setError(mode === 'forgot' ? 'No se pudo procesar la solicitud. Revisa el correo e inténtalo de nuevo.' : authError(cause))
+      }
+    }
     finally { setBusy(false) }
   }
 

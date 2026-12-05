@@ -17,7 +17,7 @@ export async function addComment({ postId, user, profile, text, parentCommentId 
   const post = await getDoc(postRef)
   if (!post.exists()) throw new Error('Esta publicación ya no existe.')
   const parent = parentCommentId ? await getDoc(doc(db, 'posts', postId, 'comments', parentCommentId)) : null
-  if (parentCommentId && (!parent?.exists() || parent.data().parentCommentId != null)) throw new Error('No se encontró el comentario al que quieres responder.')
+  if (parentCommentId && !parent?.exists()) throw new Error('No se encontró el comentario al que quieres responder.')
   const commentData = {
     authorId: user.uid,
     author: { ...actorFor(user, profile), name: [profile?.name, profile?.lastName].filter(Boolean).join(' ') },
