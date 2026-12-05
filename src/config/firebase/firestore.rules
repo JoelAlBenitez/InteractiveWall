@@ -2,89 +2,174 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function activeSession() {
-      return signedIn()
-        && request.auth.token.sid is string
-        && exists(/databases/$(database)/documents/sessions/$(request.auth.token.sid))
-        && get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.uid == request.auth.uid
-        && request.time < get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.lastActiveAt + duration.value(1, 'h')
-        && request.time < get(/databases/$(database)/documents/sessions/$(request.auth.token.sid)).data.expiresAt;
+    function owns(uid) { return signedIn() && request.auth.uid == uid; }
+    function usernameValid(username) { return username is string && username.matches('^[a-z0-9._]{3,24}$'); }
+    function profile(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
+    function post(postId) { return get(/databases/$(database)/documents/posts/$(postId)).data; }
+    function validMediaItem(media, index) {
+      return media.size() <= index || (media[index] is map
+        && media[index].keys().hasOnly(['url', 'type', 'name', 'size'])
+        && media[index].type == 'image/webp'
+        && media[index].url is string
+        && media[index].url.size() <= 82000
+        && media[index].url.matches('^data:image/webp;base64,.*')
+        && media[index].name is string && media[index].name.size() <= 255
+        && media[index].size is int && media[index].size <= 60000);
     }
-    function owns(uid) { return activeSession() && request.auth.uid == uid; }
-    // Public profile fields only. Never store an email or credential here.
+    function validMedia(media) {
+      return media is list && media.size() <= 10
+        && validMediaItem(media, 0) && validMediaItem(media, 1) && validMediaItem(media, 2)
+        && validMediaItem(media, 3) && validMediaItem(media, 4) && validMediaItem(media, 5)
+        && validMediaItem(media, 6) && validMediaItem(media, 7) && validMediaItem(media, 8)
+        && validMediaItem(media, 9);
+    }
+
     match /users/{uid} {
       allow read: if true;
-      allow create: if false; // Trusted registration Function creates the public profile.
+      allow create: if owns(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'name', 'lastName', 'photoProfile', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'username', 'name', 'lastName', 'photoProfile', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && usernameValid(request.resource.data.username)
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.lastName is string && request.resource.data.lastName.size() > 0 && request.resource.data.lastName.size() <= 80
+        && request.resource.data.photoProfile == ''
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
       allow update: if owns(uid)
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'lastName', 'photoProfile', 'updatedAt'])
-        && request.resource.data.name is string && request.resource.data.name.size() <= 80
-        && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
-        && request.resource.data.photoProfile is string;
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.lastName is string && request.resource.data.lastName.size() > 0 && request.resource.data.lastName.size() <= 80
+        && request.resource.data.photoProfile is string
+        && (request.resource.data.photoProfile == '' || (request.resource.data.photoProfile.size() <= 145000 && request.resource.data.photoProfile.matches('^data:image/webp;base64,.*')))
+        && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
 
     match /usernames/{username} {
       allow read: if true;
-      allow create: if false; // Username reservations are atomic in completeRegistration.
+      allow create: if signedIn()
+        && usernameValid(username)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
       allow update, delete: if false;
     }
 
     match /posts/{postId} {
       allow read: if true;
-      allow create: if false; // Post documents require server validation of the uploaded media.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['authorId', 'author', 'type', 'text', 'media', 'createdAt'])
+        && request.resource.data.keys().hasAll(['authorId', 'author', 'type', 'text', 'media', 'createdAt'])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.author.keys().hasOnly(['username', 'photoProfile', 'name'])
+        && request.resource.data.author.username == profile(request.auth.uid).username
+        && request.resource.data.author.photoProfile == profile(request.auth.uid).photoProfile
+        && request.resource.data.author.name == profile(request.auth.uid).name + ' ' + profile(request.auth.uid).lastName
+        && request.resource.data.type == 'post'
+        && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+        && validMedia(request.resource.data.media)
+        && request.resource.data.createdAt == request.time;
       allow update: if owns(resource.data.authorId)
-        && resource.data.authorId == request.auth.uid
         && request.resource.data.authorId == resource.data.authorId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'media', 'updatedAt'])
-        && request.resource.data.text is string
-        && request.resource.data.text.size() <= 2000
-        && request.resource.data.media is list
-        && request.resource.data.media.size() <= 10;
+        && request.resource.data.author == resource.data.author
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'media'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+        && validMedia(request.resource.data.media);
       allow delete: if owns(resource.data.authorId);
 
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if activeSession()
+        allow create: if signedIn()
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && request.resource.data.keys().hasOnly(['authorId', 'author', 'text', 'parentCommentId', 'createdAt', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['authorId', 'author', 'text', 'parentCommentId', 'createdAt', 'updatedAt'])
           && request.resource.data.authorId == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 1000
-          && request.resource.data.author.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username
-          && (request.resource.data.parentCommentId == null || exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentCommentId)))
+          && request.resource.data.author.keys().hasOnly(['username', 'photoProfile', 'name'])
+          && request.resource.data.author.username == profile(request.auth.uid).username
+          && request.resource.data.author.photoProfile == profile(request.auth.uid).photoProfile
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
           && request.resource.data.createdAt == request.time
-          && request.resource.data.keys().hasOnly(['authorId', 'author', 'text', 'parentCommentId', 'createdAt', 'updatedAt']);
+          && request.resource.data.updatedAt == request.time
+          && (request.resource.data.parentCommentId == null
+            || (request.resource.data.parentCommentId is string
+              && get(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentCommentId)).data.parentCommentId == null));
         allow update: if owns(resource.data.authorId)
-          && resource.data.authorId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']);
+          && request.resource.data.authorId == resource.data.authorId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt'])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && request.resource.data.updatedAt == request.time;
         allow delete: if owns(resource.data.authorId);
+
         match /reactions/{uid} {
           allow read: if true;
-          allow create, update: if owns(uid) && exists(/databases/$(database)/documents/posts/$(postId)) && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+          allow create, update: if owns(uid)
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId))
+            && request.resource.data.keys().hasOnly(['type', 'updatedAt'])
+            && request.resource.data.type in ['like', 'dislike']
+            && request.resource.data.updatedAt == request.time;
           allow delete: if owns(uid);
         }
       }
 
       match /reactions/{uid} {
         allow read: if true;
-        allow create, update: if owns(uid) && exists(/databases/$(database)/documents/posts/$(postId)) && request.resource.data.keys().hasOnly(['type', 'updatedAt']) && request.resource.data.type in ['like', 'dislike'];
+        allow create, update: if owns(uid)
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && request.resource.data.keys().hasOnly(['type', 'updatedAt'])
+          && request.resource.data.type in ['like', 'dislike']
+          && request.resource.data.updatedAt == request.time;
         allow delete: if owns(uid);
       }
     }
 
-    // Client generated notifications are intentionally denied. Create them from trusted server events.
     match /notifications/{notificationId} {
       allow read: if owns(resource.data.recipientId);
-      allow create, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['recipientId', 'actorId', 'actor', 'type', 'postId', 'commentId', 'parentCommentId', 'read', 'createdAt'])
+        && request.resource.data.keys().hasAll(['recipientId', 'actorId', 'actor', 'type', 'postId', 'read', 'createdAt'])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.actor.keys().hasOnly(['username', 'photoProfile'])
+        && request.resource.data.recipientId is string
+        && request.resource.data.recipientId != request.auth.uid
+        && request.resource.data.read == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.actor.username == profile(request.auth.uid).username
+        && request.resource.data.actor.photoProfile == profile(request.auth.uid).photoProfile
+        && notificationMatchesEvent(notificationId, request.resource.data);
       allow update: if owns(resource.data.recipientId)
-        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.recipientId == resource.data.recipientId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
         && request.resource.data.read is bool;
+      allow delete: if false;
     }
 
-    match /sessions/{sessionId} { allow read, write: if false; }
-    match /loginRateLimits/{rateId} { allow read, write: if false; }
-    match /securityEvents/{eventId} { allow read, write: if false; }
+    function notificationMatchesEvent(notificationId, data) {
+      return data.type in ['like', 'dislike']
+        ? notificationId == 'postReaction_' + data.postId + '_' + data.actorId + '_' + data.type
+          && post(data.postId).authorId == data.recipientId
+          && get(/databases/$(database)/documents/posts/$(data.postId)/reactions/$(data.actorId)).data.type == data.type
+        : data.type in ['comment_like', 'comment_dislike']
+          ? notificationId == 'commentReaction_' + data.commentId + '_' + data.actorId + '_' + data.type
+            && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)).data.authorId == data.recipientId
+            && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)/reactions/$(data.actorId)).data.type == (data.type == 'comment_like' ? 'like' : 'dislike')
+          : data.type == 'comment'
+            ? notificationId == 'comment_' + data.commentId
+              && post(data.postId).authorId == data.recipientId
+              && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)).data.authorId == data.actorId
+              && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)).data.parentCommentId == null
+            : data.type == 'reply'
+              ? notificationId == 'reply_' + data.commentId
+                && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.parentCommentId)).data.authorId == data.recipientId
+                && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)).data.authorId == data.actorId
+                && get(/databases/$(database)/documents/posts/$(data.postId)/comments/$(data.commentId)).data.parentCommentId == data.parentCommentId
+              : false;
+    }
   }
 }

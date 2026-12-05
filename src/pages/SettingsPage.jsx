@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/useAuth'
 import { useProfilePosts } from '../hooks/useProfilePosts'
 import { auth } from '../config/firebase'
 import { DEFAULT_AVATAR } from '../services/authService'
-import { saveProfile, uploadProfilePhoto } from '../services/profileService'
+import { compressProfilePhoto, saveProfile } from '../services/profileService'
 import { navigate } from '../app/navigation'
 
 export default function SettingsPage() {
@@ -35,10 +35,16 @@ export default function SettingsPage() {
         await reauthenticateWithCredential(auth.currentUser, credential)
         await updatePassword(auth.currentUser, newPassword)
       }
-      const photoProfile = photo ? await uploadProfilePhoto(user.uid, photo) : undefined
+      const photoProfile = photo ? await compressProfilePhoto(photo) : undefined
       await saveProfile(user.uid, { name, lastName, photoProfile })
       setPhoto(null); setCurrentPassword(''); setNewPassword(''); setMessage('Tus cambios se guardaron.')
-    } catch (cause) { setError(cause.code === 'permission-denied' ? 'Firebase rechazó la edición del perfil.' : cause.message || 'No se pudo guardar el perfil.') }
+    } catch (cause) {
+      console.error('Error al guardar los cambios del perfil:', cause)
+      if (cause.code === 'auth/invalid-credential') setError('La contraseña actual no es correcta.')
+      else if (cause.code === 'auth/requires-recent-login') setError('Vuelve a iniciar sesión antes de cambiar la contraseña.')
+      else if (cause.code) setError('No se pudieron guardar tus cambios. Inténtalo de nuevo más tarde.')
+      else setError(cause.message || 'No se pudieron guardar tus cambios.')
+    }
     finally { setBusy(false) }
   }
 

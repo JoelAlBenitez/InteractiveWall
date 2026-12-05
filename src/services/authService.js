@@ -1,7 +1,6 @@
-import { createUserWithEmailAndPassword, deleteUser, signInWithCustomToken } from 'firebase/auth'
-import { httpsCallable } from 'firebase/functions'
-import { doc, getDoc } from 'firebase/firestore'
-import { auth, db, functions } from '../config/firebase'
+import { createUserWithEmailAndPassword, deleteUser, sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth'
+import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore'
+import { auth, db } from '../config/firebase'
 
 export const DEFAULT_AVATAR = '/avatar-default.svg'
 
@@ -22,25 +21,33 @@ export async function registerWithEmail({ email, password, username: inputUserna
   if (!name.trim() || !lastName.trim()) throw new Error('Completa tu nombre y apellido.')
 
   const credential = await createUserWithEmailAndPassword(auth, email.trim(), password)
-  let registrationComplete = false
   try {
-    const complete = httpsCallable(functions, 'completeRegistration')
-    const result = await complete({ username, name: name.trim(), lastName: lastName.trim() })
-    registrationComplete = true
-    return (await signInWithCustomToken(auth, result.data.customToken)).user
+    await runTransaction(db, async (transaction) => {
+      const usernameRef = doc(db, 'usernames', username)
+      const existing = await transaction.get(usernameRef)
+      if (existing.exists()) throw new Error('Ese username ya está en uso.')
+      transaction.set(doc(db, 'users', credential.user.uid), {
+        uid: credential.user.uid,
+        username,
+        name: name.trim(),
+        lastName: lastName.trim(),
+        photoProfile: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      transaction.set(usernameRef, { uid: credential.user.uid })
+    })
+    return credential.user
   } catch (error) {
-    if (!registrationComplete) { try { await deleteUser(credential.user) } catch { /* Auth may require reauthentication before cleanup. */ } }
+    try { await deleteUser(credential.user) } catch { /* Keep the original registration error. */ }
     throw error
   }
 }
 
-export async function loginWithUsername(username, password) {
-  const resolveLogin = httpsCallable(functions, 'signInWithUsername')
-  const result = await resolveLogin({ username: normalizeUsername(username), password })
-  return signInWithCustomToken(auth, result.data.customToken)
+export function loginWithEmail(email, password) {
+  return signInWithEmailAndPassword(auth, email.trim(), password)
 }
 
-export async function requestPasswordReset(username) {
-  const requestReset = httpsCallable(functions, 'sendPasswordResetByUsername')
-  return requestReset({ username: normalizeUsername(username) })
+export function requestPasswordReset(email) {
+  return sendPasswordResetEmail(auth, email.trim())
 }

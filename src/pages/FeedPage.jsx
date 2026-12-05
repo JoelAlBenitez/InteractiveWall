@@ -18,7 +18,7 @@ function messageFor(error) {
 }
 
 export default function FeedPage() {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const [type, setType] = useState('post')
   const { posts, hasMore, loading, error, loadMore, refresh } = useFeed(type)
   const [activeId, setActiveId] = useState(() => new URLSearchParams(window.location.search).get('post'))
@@ -74,7 +74,7 @@ export default function FeedPage() {
   function requireAuth() { if (!user) { setAuthMode('login'); return false } return true }
   async function react(typeOfReaction) {
     if (!requireAuth()) return
-    try { await toggleReaction({ postId: current.id, userId: user.uid, type: typeOfReaction }) }
+    try { await toggleReaction({ postId: current.id, user, profile, type: typeOfReaction }) }
     catch (cause) { setNotice(messageFor(cause)) }
   }
   function changeType(nextType) { if (nextType === type) return; setActiveId(null); setType(nextType) }
@@ -90,7 +90,7 @@ export default function FeedPage() {
         <FeedFootnote/>
       </section>
       <section className="spotlight-column" aria-label="Publicación seleccionada">
-        {current ? <><SpotlightPost key={current.id} post={current} type={type} reaction={engagement.reaction} onMove={move} onComments={() => setCommentsOpen(true)} onReaction={react} onProfile={(username) => username && navigate(`/profile/${encodeURIComponent(username)}`)} onReadText={setFullText}/><div className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd><span>para explorar</span><span className="keyboard-divider"/><span>o desliza</span></div></> : !loading && <EmptySpotlight onMove={refresh}/>}
+        {current ? <><SpotlightPost key={current.id} post={current} type={type} reaction={engagement.reaction} likes={engagement.likes} dislikes={engagement.dislikes} comments={engagement.comments} onMove={move} onComments={() => setCommentsOpen(true)} onReaction={react} onProfile={(username) => username && navigate(`/profile/${encodeURIComponent(username)}`)} onReadText={setFullText}/><div className="keyboard-hint"><kbd>←</kbd><kbd>→</kbd><span>para explorar</span><span className="keyboard-divider"/><span>o desliza</span></div></> : !loading && <EmptySpotlight onMove={refresh}/>}
         <div className="spotlight-bottom"><span>ITLA · SANTO DOMINGO</span><span>UNA COMUNIDAD EN MOVIMIENTO</span></div>
       </section>
     </main>

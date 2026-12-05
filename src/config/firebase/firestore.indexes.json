@@ -26,5 +26,8 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    { "collectionGroup": "posts", "fieldPath": "media", "indexes": [] },
+    { "collectionGroup": "users", "fieldPath": "photoProfile", "indexes": [] }
+  ]
 }

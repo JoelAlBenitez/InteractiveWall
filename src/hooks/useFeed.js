@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchPostsAfter, fetchRecentPosts, subscribeToRecentPosts } from '../services/postService'
 
 function readableError(error) {
-  if (error?.code === 'permission-denied') return 'Firebase rechazó la consulta. Revisa las reglas de Firestore.'
+  if (error?.code === 'permission-denied') return 'No pudimos cargar las publicaciones. Inténtalo de nuevo en un momento.'
   return 'No pudimos cargar las publicaciones. Inténtalo de nuevo.'
 }
 

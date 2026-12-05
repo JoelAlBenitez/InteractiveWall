@@ -1,51 +1,53 @@
-import { ref, uploadBytesResumable } from 'firebase/storage'
-import { storage } from '../config/firebase'
-
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
-const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
-export const MAX_REEL_BYTES = 15 * 1024 * 1024
-export const MAX_REEL_SECONDS = 180
-export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+export const MAX_IMAGE_COUNT = 10
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+export const MAX_IMAGE_DATA_URL_CHARS = 82_000
+export const MAX_PROFILE_DATA_URL_CHARS = 145_000
 
 export function validateMediaSelection(type, files) {
-  if (type === 'post') {
-    if (!files.length) return 'Selecciona al menos una imagen o escribe texto.'
-    if (files.length > 10) return 'Puedes adjuntar hasta 10 imágenes en un post.'
-    if (files.some((file) => !IMAGE_TYPES.has(file.type))) return 'Usa imágenes JPG, PNG, WEBP o AVIF.'
-    if (files.some((file) => file.size >= MAX_IMAGE_BYTES)) return 'Cada imagen debe pesar menos de 25 MB.'
-    return ''
-  }
-  if (files.length !== 1) return 'Selecciona un solo video para el reel.'
-  if (!VIDEO_TYPES.has(files[0].type)) return 'Usa un video MP4, WEBM o QuickTime.'
-  if (files[0].size > MAX_REEL_BYTES) return 'El video no puede superar 15 MB.'
+  if (type === 'reel') return files.length ? 'Los reels requieren almacenamiento de archivos, que no está disponible en Spark. Puedes publicar el video como enlace externo en el texto.' : ''
+  if (!files.length) return ''
+  if (files.length > MAX_IMAGE_COUNT) return `Puedes adjuntar hasta ${MAX_IMAGE_COUNT} imágenes.`
+  if (files.some((file) => !IMAGE_TYPES.has(file.type))) return 'Usa imágenes JPG, PNG, WEBP o AVIF.'
+  if (files.some((file) => file.size > MAX_IMAGE_BYTES)) return 'Cada imagen original debe pesar menos de 20 MB para poder comprimirla.'
   return ''
 }
 
-export function readVideoDuration(file) {
+function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
-    const video = document.createElement('video')
-    const url = URL.createObjectURL(file)
-    video.preload = 'metadata'
-    video.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(video.duration) }
-    video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la duración del video.')) }
-    video.src = url
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('No se pudo procesar la imagen.'))
+    reader.readAsDataURL(blob)
   })
 }
 
-export function uploadMediaFiles(files, uid, onProgress) {
-  const tasks = files.map((file) => {
-    const path = `posts/${uid}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
-    return { file, path, task: uploadBytesResumable(ref(storage, path), file, { contentType: file.type }) }
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const image = new Image()
+    image.onload = () => { URL.revokeObjectURL(url); resolve(image) }
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo abrir la imagen.')) }
+    image.src = url
   })
-  const promise = Promise.all(tasks.map(({ file, path, task }) => new Promise((resolve, reject) => {
-    task.on('state_changed', (snapshot) => {
-      const total = tasks.reduce((sum, item) => sum + item.file.size, 0)
-      const completed = tasks.reduce((sum, item) => sum + (item.task === task ? snapshot.bytesTransferred : item.task.snapshot.bytesTransferred), 0)
-      onProgress(Math.round(completed / total * 100))
-    }, reject, async () => {
-      try { resolve({ path, type: file.type, size: file.size, name: file.name, ...(file.duration ? { duration: file.duration } : {}) }) }
-      catch (error) { reject(error) }
-    })
-  })))
-  return { promise, cancel: () => tasks.forEach(({ task }) => task.cancel()) }
+}
+
+export async function compressImage(file, maxDataUrlChars = MAX_IMAGE_DATA_URL_CHARS) {
+  const image = await loadImage(file)
+  const canvas = document.createElement('canvas')
+  let scale = Math.min(1, 1000 / Math.max(image.width, image.height))
+  for (let dimensionsTry = 0; dimensionsTry < 4; dimensionsTry += 1) {
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    for (const quality of [0.78, 0.68, 0.58, 0.48, 0.38]) {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality))
+      if (!blob) throw new Error('Este navegador no pudo comprimir la imagen.')
+      const dataUrl = await blobToDataUrl(blob)
+      if (dataUrl.length <= maxDataUrlChars && blob.size <= 60_000) return { url: dataUrl, type: 'image/webp', name: file.name, size: blob.size }
+    }
+    scale *= 0.72
+  }
+  throw new Error('La imagen no se pudo reducir al límite gratuito de Firestore; prueba con otra imagen.')
 }
